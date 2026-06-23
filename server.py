@@ -109,6 +109,26 @@ def _detect_intent(text: str) -> str:
     return State.IDLE
 
 
+# ── Farewell detection ────────────────────────────────────────────────────────
+_FAREWELL_PHRASES = [
+    "no", "nope", "nothing", "nothing else", "nothing left", "no thanks",
+    "no thank you", "that's all", "that's it", "thats all", "thats it",
+    "i'm good", "im good", "all done", "all good", "i'm done", "im done",
+    "bye", "goodbye", "good bye", "see you", "see ya", "take care",
+    "no more", "not really", "not right now", "i'm fine", "im fine",
+    "no need", "no other", "done", "finished", "exit", "quit",
+]
+
+def _detect_farewell(text: str) -> bool:
+    """Returns True if the patient is wrapping up / saying goodbye."""
+    t = text.strip().lower()
+    # Exact match first (catches short replies like "no", "bye")
+    if t in _FAREWELL_PHRASES:
+        return True
+    # Partial match for slightly longer phrases
+    return any(phrase in t for phrase in _FAREWELL_PHRASES if len(phrase) > 4)
+
+
 # ── TTS helper ────────────────────────────────────────────────────────────────
 TTS_VOICE = "en-US-AriaNeural"
 TTS_RATE  = "+5%"
@@ -169,19 +189,34 @@ def chat():
     response = ""
 
     if _current_state == State.IDLE:
+        # Check for farewell BEFORE intent detection so "no" / "bye" etc.
+        # don't get misrouted or hit the confusing fallback message.
+        if _detect_farewell(user_text):
+            farewell = ("Thank you for calling Graviton Clinic. "
+                        "Have a great day and take care!")
+            _memory.add_agent_message(farewell)
+            return jsonify({
+                "text":    farewell,
+                "audio":   _to_audio_b64(farewell),
+                "state":   _current_state,
+                "escalated": False,
+                "ended":   True,
+            })
+
         detected = _detect_intent(user_text)
         if detected != State.IDLE:
             _current_state = detected
             _agent.set_system_prompt_for_flow(_current_state)
         else:
-            response = ("I'm sorry, I didn't quite catch that. "
-                        "Would you like to book, modify, or check an appointment?")
+            response = ("Is there anything else I can help you with? "
+                        "I can help you book, modify, or check an appointment.")
             _memory.add_agent_message(response)
             return jsonify({
                 "text":      response,
                 "audio":     _to_audio_b64(response),
                 "state":     _current_state,
                 "escalated": False,
+                "ended":     False,
             })
 
     if _current_state == State.BOOKING:

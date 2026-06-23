@@ -99,7 +99,31 @@ class ClinicAgent:
         """
         text = user_input.strip()
 
-        if missing_field == "phone":
+        if missing_field == "purpose":
+            # Only treat the reply as purpose if the agent's LAST message was
+            # specifically asking for it.  This prevents the initial booking
+            # trigger ("hello I want an appointment") from being mis-captured.
+            last_agent_msg = ""
+            for msg in reversed(self.memory.history):
+                if msg["role"] == "agent":
+                    last_agent_msg = msg["content"].lower()
+                    break
+
+            purpose_was_asked = (
+                "reason for your visit" in last_agent_msg
+                or "main reason" in last_agent_msg
+                or "reason for" in last_agent_msg
+            )
+
+            if purpose_was_asked:
+                clean = text
+                if (1 <= len(clean.split()) <= 20
+                        and not re.search(r'\d{7,}', clean)   # not a phone number
+                        and "@" not in clean                   # not an email
+                        and not re.search(r'\d{4}-\d{2}-\d{2}', clean)):  # not a date
+                    return {"purpose": clean}
+
+        elif missing_field == "phone":
             # Standard formats: 555-123-4567, +1-555-123-4567, 5551234567
             m = re.search(r'(\+?\d{1,2}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}', text)
             if m:
@@ -399,12 +423,15 @@ class ClinicAgent:
                 pass
 
             try:
+                # Strip formatting chars (dashes, spaces) so Twilio always
+                # receives a clean digit string before +91 is prepended.
+                raw_phone = ctx["phone"].replace("-", "").replace(" ", "").replace("(", "").replace(")", "")
                 reminders.send_booking_confirmation(
-                    name=ctx["name"], phone=ctx["phone"],
+                    name=ctx["name"], phone=raw_phone,
                     date_str=ctx["appointment_date"], time_str=ctx["appointment_time"]
                 )
-            except Exception:
-                pass
+            except Exception as sms_err:
+                print(f"[SMS Error: {sms_err}]")
 
             self.memory.update_context("awaiting_consent", False)
             return (

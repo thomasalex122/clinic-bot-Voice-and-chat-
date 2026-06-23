@@ -289,6 +289,16 @@
     }
     .escalated-banner.show { display: block; }
 
+    /* ── Session ended banner ─────────────────────────────────────── */
+    .ended-banner {
+      display: none;
+      margin: 0 20px;
+      padding: 14px 18px; border-radius: var(--radius-sm);
+      background: rgba(20,184,166,0.1); border: 1px solid rgba(20,184,166,0.3);
+      color: var(--teal); font-size: 0.85rem; text-align: center; font-weight: 500;
+    }
+    .ended-banner.show { display: block; }
+
     /* ── No-Speech API fallback notice ──────────────────────────────────── */
     .no-support {
       display: none;
@@ -327,7 +337,12 @@
 
   <!-- ── Escalation banner ──────────────────────────────────────────────── -->
   <div class="escalated-banner" id="escalated-banner">
-    📞 Escalated — a human staff member will assist you shortly.
+    Escalated — a human staff member will assist you shortly.
+  </div>
+
+  <!-- ── Session ended banner ────────────────────────────────────── -->
+  <div class="ended-banner" id="ended-banner">
+    Session ended — click “↺ New Conversation” to start again.
   </div>
 
   <!-- ── No Speech API notice ───────────────────────────────────────────── -->
@@ -488,7 +503,7 @@ function updateUI(mode) {
       break;
     default:
       micBtn.textContent = '🎤';
-      micLabel.textContent = isEscalated ? 'Conversation ended' : 'Tap to speak';
+      micLabel.textContent = (isEscalated || isEnded) ? 'Conversation ended' : 'Tap to speak';
   }
 }
 
@@ -551,7 +566,7 @@ function playAudio(b64) {
 
 /* ── Core: send message to backend ────────────────────────────────────────── */
 async function sendMessage(text) {
-  if (!text || isProcessing || isPlaying || isEscalated) return;
+  if (!text || isProcessing || isPlaying || isEscalated || isEnded) return;
 
   // Clear transcript
   interimText.textContent = '';
@@ -576,9 +591,26 @@ async function sendMessage(text) {
 
     isProcessing = false;
 
+    // Graceful session end
+    if (data.ended) {
+      isEnded = true;
+      endedBanner.classList.add('show');
+      isPlaying = true;
+      updateUI('playing');
+      await playAudio(data.audio);
+      isPlaying = false;
+      updateUI('idle');
+      micBtn.disabled = true;
+      return;
+    }
+
     if (data.escalated) {
       isEscalated = true;
       escalatedBanner.classList.add('show');
+      isPlaying = true;
+      updateUI('playing');
+      await playAudio(data.audio);
+      isPlaying = false;
       updateUI('idle');
       micBtn.disabled = true;
       return;
@@ -593,7 +625,7 @@ async function sendMessage(text) {
     }
 
     // Auto-start listening after agent finishes speaking
-    if (SpeechRec && !isEscalated) startListening();
+    if (SpeechRec && !isEscalated && !isEnded) startListening();
     else updateUI('idle');
 
   } catch (err) {
@@ -649,10 +681,12 @@ async function resetConversation() {
   isProcessing = false;
   isPlaying    = false;
   isEscalated  = false;
+  isEnded      = false;
   messagesEl.innerHTML = '';
   interimText.textContent = '';
   transcriptStrip.classList.remove('visible');
   escalatedBanner.classList.remove('show');
+  endedBanner.classList.remove('show');
   micBtn.disabled = false;
   updateUI('processing');
 
