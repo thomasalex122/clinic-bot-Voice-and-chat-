@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Graviton Clinic — Voice Assistant</title>
+  <meta name="description" content="AI-powered voice assistant for Graviton Clinic. Book, modify, or check your appointment hands-free." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Reset & Base ───────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #070C18;
+      --surface:     #0C1425;
+      --card:        rgba(12, 20, 37, 0.85);
+      --border:      rgba(56, 189, 248, 0.12);
+      --border-glow: rgba(56, 189, 248, 0.35);
+
+      --accent:      #38BDF8;
+      --accent-dim:  rgba(56, 189, 248, 0.15);
+      --teal:        #14B8A6;
+      --teal-dim:    rgba(20, 184, 166, 0.15);
+
+      --agent-bg:    rgba(15, 25, 50, 0.95);
+      --user-bg:     linear-gradient(135deg, #0369A1 0%, #0D9488 100%);
+
+      --text:        #E2EEFF;
+      --muted:       #64748B;
+      --subtle:      #94A3B8;
+
+      --red:         #F87171;
+      --green:       #34D399;
+      --yellow:      #FBBF24;
+
+      --radius:      16px;
+      --radius-sm:   10px;
+      --shadow:      0 8px 32px rgba(0,0,0,0.5);
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* ── Background layers ──────────────────────────────────────────────── */
+    .bg-glow {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 20% 10%, rgba(56,189,248,0.06) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 40% at 80% 80%, rgba(20,184,166,0.05) 0%, transparent 60%);
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────────────── */
+    .app {
+      position: relative; z-index: 1;
+      display: flex; flex-direction: column;
+      height: 100vh; max-width: 800px;
+      margin: 0 auto;
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────────── */
+    header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+      background: rgba(7, 12, 24, 0.7);
+      flex-shrink: 0;
+    }
+
+    .logo {
+      display: flex; align-items: center; gap: 10px;
+      font-weight: 700; font-size: 1.05rem; letter-spacing: -0.3px;
+    }
+    .logo-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--teal));
+      display: grid; place-items: center; font-size: 18px;
+      box-shadow: 0 0 16px rgba(56,189,248,0.35);
+    }
+
+    .header-state {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 8px;
+      font-size: 0.75rem; font-weight: 500; color: var(--muted);
+    }
+    .state-badge {
+      padding: 3px 10px; border-radius: 20px; font-size: 0.7rem; font-weight: 600;
+      letter-spacing: 0.5px; text-transform: uppercase;
+      background: var(--accent-dim); color: var(--accent);
+      border: 1px solid rgba(56,189,248,0.25);
+      transition: all 0.3s ease;
+    }
+    .state-badge.booking  { background: rgba(251,191,36,0.12); color: var(--yellow); border-color: rgba(251,191,36,0.25); }
+    .state-badge.modifying{ background: rgba(248,113,113,0.12); color: var(--red);   border-color: rgba(248,113,113,0.25); }
+    .state-badge.retrieving{ background: rgba(52,211,153,0.12); color: var(--green); border-color: rgba(52,211,153,0.25); }
+
+    .reset-btn {
+      padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+      background: transparent; color: var(--subtle); font-size: 0.75rem; font-family: inherit;
+      cursor: pointer; transition: all 0.2s ease;
+    }
+    .reset-btn:hover { border-color: var(--border-glow); color: var(--text); background: var(--accent-dim); }
+
+    /* ── Chat area ──────────────────────────────────────────────────────── */
+    .chat-area {
+      flex: 1; overflow-y: auto;
+      padding: 24px 20px 12px;
+      scroll-behavior: smooth;
+    }
+    .chat-area::-webkit-scrollbar { width: 4px; }
+    .chat-area::-webkit-scrollbar-track { background: transparent; }
+    .chat-area::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.3); border-radius: 4px; }
+
+    .messages { display: flex; flex-direction: column; gap: 16px; }
+
+    /* ── Message bubbles ────────────────────────────────────────────────── */
+    .msg { display: flex; gap: 10px; animation: fadeSlide 0.35s ease both; }
+    .msg.user { flex-direction: row-reverse; }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .avatar {
+      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+      display: grid; place-items: center; font-size: 15px;
+      align-self: flex-end;
+    }
+    .avatar.agent { background: linear-gradient(135deg, #1E3A5F, #0D9488); border: 1px solid var(--border-glow); }
+    .avatar.user  { background: linear-gradient(135deg, #0369A1, #0D9488); }
+
+    .bubble {
+      max-width: 72%; padding: 12px 16px; border-radius: var(--radius);
+      font-size: 0.9rem; line-height: 1.6; position: relative;
+    }
+    .msg.agent .bubble {
+      background: var(--agent-bg);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+      color: var(--text);
+    }
+    .msg.user .bubble {
+      background: var(--user-bg);
+      border-bottom-right-radius: 4px;
+      color: #fff;
+      box-shadow: 0 4px 20px rgba(3,105,161,0.35);
+    }
+
+    .bubble-time {
+      font-size: 0.68rem; color: var(--muted); margin-top: 5px;
+      display: block; text-align: right;
+    }
+    .msg.agent .bubble-time { text-align: left; }
+
+    /* Typing dots */
+    .typing-dots { display: flex; gap: 5px; padding: 4px 2px; }
+    .typing-dots span {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--accent); opacity: 0.5;
+      animation: dot-bounce 1.2s infinite ease-in-out both;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes dot-bounce {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.3; }
+      40%           { transform: scale(1);   opacity: 1;   }
+    }
+
+    /* ── Voice controls ─────────────────────────────────────────────────── */
+    .voice-bar {
+      flex-shrink: 0;
+      display: flex; flex-direction: column; align-items: center;
+      padding: 16px 24px 24px;
+      border-top: 1px solid var(--border);
+      background: rgba(7, 12, 24, 0.7);
+      backdrop-filter: blur(16px);
+      gap: 14px;
+    }
+
+    /* Live transcript strip */
+    .transcript-strip {
+      width: 100%; min-height: 24px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.82rem; color: var(--subtle); font-style: italic;
+      text-align: center; transition: opacity 0.3s;
+      opacity: 0;
+    }
+    .transcript-strip.visible { opacity: 1; }
+    .transcript-strip .interim { color: var(--accent); }
+
+    /* Mic button */
+    .mic-wrap {
+      position: relative; display: grid; place-items: center;
+    }
+
+    /* Ripple rings (only visible when listening) */
+    .ring {
+      position: absolute; border-radius: 50%;
+      border: 2px solid var(--red);
+      opacity: 0; transform: scale(1);
+      transition: opacity 0.3s;
+    }
+    .ring-1 { width: 90px;  height: 90px;  }
+    .ring-2 { width: 120px; height: 120px; }
+    .ring-3 { width: 150px; height: 150px; }
+
+    .mic-wrap.listening .ring {
+      opacity: 1;
+      animation: ripple 1.8s ease-out infinite;
+    }
+    .mic-wrap.listening .ring-2 { animation-delay: 0.3s; }
+    .mic-wrap.listening .ring-3 { animation-delay: 0.6s; }
+
+    @keyframes ripple {
+      0%   { transform: scale(0.9); opacity: 0.6; }
+      100% { transform: scale(1.4); opacity: 0;   }
+    }
+
+    .mic-btn {
+      position: relative; z-index: 2;
+      width: 70px; height: 70px; border-radius: 50%;
+      border: none; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--teal));
+      box-shadow: 0 0 24px rgba(56,189,248,0.4), 0 4px 16px rgba(0,0,0,0.4);
+      display: grid; place-items: center;
+      transition: transform 0.2s ease, box-shadow 0.3s ease, background 0.3s ease;
+      font-size: 26px;
+    }
+    .mic-btn:hover { transform: scale(1.07); box-shadow: 0 0 36px rgba(56,189,248,0.55), 0 4px 16px rgba(0,0,0,0.4); }
+    .mic-btn:active { transform: scale(0.96); }
+
+    .mic-btn.listening {
+      background: linear-gradient(135deg, #EF4444, #DC2626);
+      box-shadow: 0 0 32px rgba(239,68,68,0.5), 0 4px 16px rgba(0,0,0,0.4);
+    }
+    .mic-btn.processing {
+      background: linear-gradient(135deg, #78350F, #92400E);
+      cursor: not-allowed; animation: pulse-amber 1s infinite;
+    }
+    @keyframes pulse-amber {
+      0%,100% { box-shadow: 0 0 16px rgba(251,191,36,0.3); }
+      50%     { box-shadow: 0 0 32px rgba(251,191,36,0.6); }
+    }
+
+    .mic-label {
+      font-size: 0.75rem; color: var(--muted); font-weight: 500; letter-spacing: 0.3px;
+      transition: color 0.3s;
+    }
+    .mic-label.listening  { color: var(--red);    }
+    .mic-label.processing { color: var(--yellow);  }
+    .mic-label.playing    { color: var(--teal);    }
+
+    /* Text input row (fallback / manual override) */
+    .text-row {
+      display: flex; gap: 8px; width: 100%; max-width: 560px;
+    }
+    .text-input {
+      flex: 1; padding: 10px 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); font-family: inherit; font-size: 0.85rem;
+      outline: none; transition: border-color 0.2s;
+    }
+    .text-input:focus { border-color: var(--border-glow); }
+    .text-input::placeholder { color: var(--muted); }
+
+    .send-btn {
+      padding: 10px 18px; border-radius: var(--radius-sm);
+      border: none; background: var(--accent-dim); color: var(--accent);
+      font-family: inherit; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; border: 1px solid rgba(56,189,248,0.25);
+      transition: all 0.2s ease;
+    }
+    .send-btn:hover { background: rgba(56,189,248,0.25); }
+
+    /* ── Escalation overlay ─────────────────────────────────────────────── */
+    .escalated-banner {
+      display: none;
+      margin: 0 20px;
+      padding: 14px 18px; border-radius: var(--radius-sm);
+      background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3);
+      color: var(--red); font-size: 0.85rem; text-align: center; font-weight: 500;
+    }
+    .escalated-banner.show { display: block; }
+
+    /* ── No-Speech API fallback notice ──────────────────────────────────── */
+    .no-support {
+      display: none;
+      padding: 12px 16px; margin: 0 20px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.25);
+      color: var(--yellow); font-size: 0.8rem; text-align: center;
+    }
+    .no-support.show { display: block; }
+  </style>
+</head>
+<body>
+<div class="bg-glow"></div>
+
+<div class="app">
+
+  <!-- ── Header ─────────────────────────────────────────────────────────── -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🏥</div>
+      <div>
+        <div style="font-size:1rem;font-weight:700;">Graviton Clinic</div>
+        <div style="font-size:0.68rem;font-weight:400;color:var(--muted);letter-spacing:.5px;">VIRTUAL ASSISTANT</div>
+      </div>
+    </div>
+    <div class="header-state">
+      <span id="state-badge" class="state-badge">Idle</span>
+    </div>
+    <button class="reset-btn" id="reset-btn">↺ New Conversation</button>
+  </header>
+
+  <!-- ── Chat area ──────────────────────────────────────────────────────── -->
+  <div class="chat-area" id="chat-area">
+    <div class="messages" id="messages"></div>
+  </div>
+
+  <!-- ── Escalation banner ──────────────────────────────────────────────── -->
+  <div class="escalated-banner" id="escalated-banner">
+    📞 Escalated — a human staff member will assist you shortly.
+  </div>
+
+  <!-- ── No Speech API notice ───────────────────────────────────────────── -->
+  <div class="no-support" id="no-support">
+    ⚠️ Your browser does not support the Web Speech API. Please use Google Chrome or Microsoft Edge. You can still type below.
+  </div>
+
+  <!-- ── Voice controls ─────────────────────────────────────────────────── -->
+  <div class="voice-bar">
+
+    <!-- Live transcript preview -->
+    <div class="transcript-strip" id="transcript-strip">
+      <span id="interim-text"></span>
+    </div>
+
+    <!-- Mic button with ripple rings -->
+    <div class="mic-wrap" id="mic-wrap">
+      <div class="ring ring-1"></div>
+      <div class="ring ring-2"></div>
+      <div class="ring ring-3"></div>
+      <button class="mic-btn" id="mic-btn" title="Click to speak" aria-label="Toggle microphone">
+        🎤
+      </button>
+    </div>
+
+    <div class="mic-label" id="mic-label">Tap to speak</div>
+
+    <!-- Text fallback row -->
+    <div class="text-row">
+      <input id="text-input" class="text-input" type="text"
+             placeholder="Or type your message here…"
+             autocomplete="off" />
+      <button class="send-btn" id="send-btn">Send</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── JavaScript ──────────────────────────────────────────────────────────── -->
+<script>
+/* ── DOM refs ──────────────────────────────────────────────────────────────── */
+const messagesEl      = document.getElementById('messages');
+const chatArea        = document.getElementById('chat-area');
+const micBtn          = document.getElementById('mic-btn');
+const micWrap         = document.getElementById('mic-wrap');
+const micLabel        = document.getElementById('mic-label');
+const transcriptStrip = document.getElementById('transcript-strip');
+const interimText     = document.getElementById('interim-text');
+const textInput       = document.getElementById('text-input');
+const sendBtn         = document.getElementById('send-btn');
+const resetBtn        = document.getElementById('reset-btn');
+const stateBadge      = document.getElementById('state-badge');
+const escalatedBanner = document.getElementById('escalated-banner');
+const noSupport       = document.getElementById('no-support');
+
+/* ── State ─────────────────────────────────────────────────────────────────── */
+let isListening  = false;
+let isProcessing = false;
+let isPlaying    = false;
+let isEscalated  = false;
+let recognition  = null;
+
+/* ── Speech Recognition setup ─────────────────────────────────────────────── */
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// How long of silence (ms) before we consider the user done speaking.
+// 1500ms = 1.5 s — moderate: not too snappy, not sluggish.
+const SILENCE_DELAY_MS = 1500;
+let   silenceTimer     = null;
+let   accumulatedText  = '';   // collects transcript across continuous results
+
+if (!SpeechRec) {
+  noSupport.classList.add('show');
+} else {
+  recognition = new SpeechRec();
+  recognition.lang             = 'en-US';
+  recognition.continuous       = true;   // keep mic open; we decide when to stop
+  recognition.interimResults   = true;
+  recognition.maxAlternatives  = 1;
+
+  recognition.onresult = (e) => {
+    // Accumulate all final segments + show current interim
+    let latestInterim = '';
+    for (const r of e.results) {
+      if (r.isFinal) {
+        // Append to running total only if not already captured
+        const seg = r[0].transcript.trim();
+        if (seg && !accumulatedText.endsWith(seg)) {
+          accumulatedText += (accumulatedText ? ' ' : '') + seg;
+        }
+      } else {
+        latestInterim = r[0].transcript;
+      }
+    }
+
+    // Show what we have so far + live interim
+    const displayed = (accumulatedText + (latestInterim ? ' ' + latestInterim : '')).trim();
+    interimText.textContent = displayed;
+    transcriptStrip.classList.add('visible');
+
+    // Reset the silence countdown every time new speech arrives
+    clearTimeout(silenceTimer);
+    if (displayed) {
+      silenceTimer = setTimeout(() => {
+        // 1.5 s of silence — commit the transcript
+        const final = accumulatedText || latestInterim;
+        if (final.trim()) {
+          recognition.stop();          // triggers onend → sets isListening = false
+          onFinalTranscript(final.trim());
+        }
+      }, SILENCE_DELAY_MS);
+    }
+  };
+
+  // No onspeechend — we handle timing ourselves via the debounce above.
+
+  recognition.onend = () => {
+    clearTimeout(silenceTimer);
+    accumulatedText = '';
+    isListening = false;
+    if (!isProcessing) updateUI('idle');
+  };
+
+  recognition.onerror = (e) => {
+    if (e.error !== 'no-speech' && e.error !== 'aborted')
+      console.warn('[STT error]', e.error);
+    clearTimeout(silenceTimer);
+    accumulatedText = '';
+    isListening = false;
+    if (!isProcessing) updateUI('idle');
+  };
+}
+
+/* ── UI state updater ──────────────────────────────────────────────────────── */
+function updateUI(mode) {
+  micBtn.classList.remove('listening', 'processing');
+  micWrap.classList.remove('listening');
+  micLabel.classList.remove('listening', 'processing', 'playing');
+
+  switch (mode) {
+    case 'listening':
+      micBtn.classList.add('listening');
+      micWrap.classList.add('listening');
+      micLabel.classList.add('listening');
+      micBtn.textContent = '⏹';
+      micLabel.textContent = 'Listening… (tap to stop)';
+      break;
+    case 'processing':
+      micBtn.classList.add('processing');
+      micLabel.classList.add('processing');
+      micBtn.textContent = '⏳';
+      micLabel.textContent = 'Processing…';
+      break;
+    case 'playing':
+      micLabel.classList.add('playing');
+      micBtn.textContent = '🔊';
+      micLabel.textContent = 'Agent speaking…';
+      break;
+    default:
+      micBtn.textContent = '🎤';
+      micLabel.textContent = isEscalated ? 'Conversation ended' : 'Tap to speak';
+  }
+}
+
+function updateStateBadge(state) {
+  const label = { IDLE:'Idle', BOOKING:'Booking', MODIFYING:'Modifying',
+                  RETRIEVING:'Retrieving', ESCALATED:'Escalated' };
+  stateBadge.textContent = label[state] || state;
+  stateBadge.className = 'state-badge ' + (state || '').toLowerCase();
+}
+
+/* ── Message helpers ───────────────────────────────────────────────────────── */
+function now() {
+  return new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+}
+
+function addMessage(role, text) {
+  const div = document.createElement('div');
+  div.className = `msg ${role}`;
+  div.innerHTML = `
+    <div class="avatar ${role}">${role === 'agent' ? '🤖' : '👤'}</div>
+    <div class="bubble">
+      ${escHtml(text)}
+      <span class="bubble-time">${now()}</span>
+    </div>`;
+  messagesEl.appendChild(div);
+  chatArea.scrollTop = chatArea.scrollHeight;
+  return div;
+}
+
+function addTyping() {
+  const div = document.createElement('div');
+  div.className = 'msg agent';
+  div.id = 'typing-indicator';
+  div.innerHTML = `
+    <div class="avatar agent">🤖</div>
+    <div class="bubble"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
+  messagesEl.appendChild(div);
+  chatArea.scrollTop = chatArea.scrollHeight;
+}
+
+function removeTyping() {
+  document.getElementById('typing-indicator')?.remove();
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+            .replace(/\n/g,'<br>');
+}
+
+/* ── Audio playback ────────────────────────────────────────────────────────── */
+function playAudio(b64) {
+  return new Promise((resolve) => {
+    if (!b64) { resolve(); return; }
+    const audio = new Audio(`data:audio/mp3;base64,${b64}`);
+    audio.onended = resolve;
+    audio.onerror = resolve;
+    audio.play().catch(resolve);
+  });
+}
+
+/* ── Core: send message to backend ────────────────────────────────────────── */
+async function sendMessage(text) {
+  if (!text || isProcessing || isPlaying || isEscalated) return;
+
+  // Clear transcript
+  interimText.textContent = '';
+  transcriptStrip.classList.remove('visible');
+
+  addMessage('user', text);
+  addTyping();
+  isProcessing = true;
+  updateUI('processing');
+
+  try {
+    const res  = await fetch('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const data = await res.json();
+
+    removeTyping();
+    if (data.text) addMessage('agent', data.text);
+    updateStateBadge(data.state);
+
+    isProcessing = false;
+
+    if (data.escalated) {
+      isEscalated = true;
+      escalatedBanner.classList.add('show');
+      updateUI('idle');
+      micBtn.disabled = true;
+      return;
+    }
+
+    // Play TTS audio, then auto-listen
+    if (data.audio) {
+      isPlaying = true;
+      updateUI('playing');
+      await playAudio(data.audio);
+      isPlaying = false;
+    }
+
+    // Auto-start listening after agent finishes speaking
+    if (SpeechRec && !isEscalated) startListening();
+    else updateUI('idle');
+
+  } catch (err) {
+    console.error(err);
+    removeTyping();
+    isProcessing = false;
+    updateUI('idle');
+    addMessage('agent', 'Connection error. Please try again.');
+  }
+}
+
+/* ── Mic control ───────────────────────────────────────────────────────────── */
+function startListening() {
+  if (!recognition || isListening || isProcessing || isPlaying || isEscalated) return;
+  try {
+    recognition.start();
+    isListening = true;
+    updateUI('listening');
+  } catch (e) { /* already started */ }
+}
+
+function stopListening() {
+  if (!recognition || !isListening) return;
+  recognition.stop();
+  isListening = false;
+  updateUI('idle');
+}
+
+function onFinalTranscript(text) {
+  stopListening();
+  if (text) sendMessage(text);
+}
+
+micBtn.addEventListener('click', () => {
+  if (isEscalated) return;
+  if (isListening)  stopListening();
+  else              startListening();
+});
+
+/* ── Text input fallback ───────────────────────────────────────────────────── */
+function sendText() {
+  const t = textInput.value.trim();
+  if (!t) return;
+  textInput.value = '';
+  sendMessage(t);
+}
+sendBtn.addEventListener('click', sendText);
+textInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendText(); });
+
+/* ── Reset conversation ────────────────────────────────────────────────────── */
+async function resetConversation() {
+  stopListening();
+  isProcessing = false;
+  isPlaying    = false;
+  isEscalated  = false;
+  messagesEl.innerHTML = '';
+  interimText.textContent = '';
+  transcriptStrip.classList.remove('visible');
+  escalatedBanner.classList.remove('show');
+  micBtn.disabled = false;
+  updateUI('processing');
+
+  try {
+    const res  = await fetch('/reset', { method: 'POST' });
+    const data = await res.json();
+    updateStateBadge(data.state);
+    addMessage('agent', data.text);
+    isPlaying = true;
+    updateUI('playing');
+    await playAudio(data.audio);
+    isPlaying = false;
+    if (SpeechRec) startListening();
+    else updateUI('idle');
+  } catch (e) {
+    console.error(e);
+    updateUI('idle');
+  }
+}
+
+resetBtn.addEventListener('click', resetConversation);
+
+/* ── Boot ──────────────────────────────────────────────────────────────────── */
+window.addEventListener('load', resetConversation);
+</script>
+</body>
+</html>
